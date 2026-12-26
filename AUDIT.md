@@ -27,7 +27,7 @@ ein Binary, Verteilung über npm und `install.sh`. Die README ist die Spezifikat
 | P2 Verteilung | npm, install.sh, Workflows (Worktree-Branch `wip/dist`, lokal) | in Arbeit |
 | P3 Lifecycle | delete, move, rename, clone, clean, run, open, unarchive, adopt | offen |
 | P4 Erzeugen/Reparieren | new, add, fix, Lizenztexte, Stack-Tabelle | offen |
-| P5 Templates | alle 12 real bauen und reparieren | Audit läuft |
+| P5 Templates | alle 12 real bauen und reparieren | in Arbeit (Worktree-Branch `wip/templates`, lokal) |
 | P6 UX und Doku | Hilfe, list/status/doctor, init-shell, templates, README | offen |
 
 ## Funde (geprüft, nach Priorität)
@@ -61,6 +61,14 @@ außer wo "gelesen" steht. Erledigtes wird abgehakt.
 - [ ] K22 Installer ohne Checksummen, curl-Fehler in install.sh ignoriert (P2)
 - [ ] K23 Release-Workflow immer rot; Schreibrechte für alle Jobs; Actions nicht gepinnt (P2)
 
+- [ ] T1 axum: Image `rust:1.79` zu alt, danach landet das Dummy-Binary im Image: `skap start` scheitert (P5)
+- [ ] T2 next: `COPY public` ohne Ordner, Build scheitert; `.next`-Volume liefert alten Stand (P5)
+- [ ] T3 go-cli: `go.sum` fehlt, README-Befehl scheitert (P5)
+- [ ] T4 react: Vite-Proxy zeigt im Container auf localhost, Backend unerreichbar (P5)
+- [ ] T5 Projektnamen wie `App.v2`, `2app` ergeben ungültige Crate-Namen (P5)
+- [ ] T6 Verwundbare oder veraltete Versionen: next 14, vite 5, Django 5.0, fastapi, svelte 4 (P5)
+- [ ] T7 django: Admin ohne CSS, `DATABASE_URL` ignoriert, unsichere Defaults; `.env`-Secret in jedem Projekt gleich (P5/P4)
+
 ### 2. Halbfertig
 
 - [ ] H1 `new --git-remote` legt nichts an; `add github/gitlab` pusht nicht, prüft das Repo erst nach dem Anlegen (P4)
@@ -73,6 +81,9 @@ außer wo "gelesen" steht. Erledigtes wird abgehakt.
 - [ ] H8 `run` nutzt bei mehreren Services nie den Container (P3)
 - [ ] H9 Interaktive Befehle ohne Terminal nicht nutzbar (`add db`, `add license`, `fix ports`) (P4)
 - [ ] H10 `skap open`: Wrapper aus der README defekt, Terminal-Editoren defekt (P3/P6)
+
+- [ ] H11 Template-READMEs nennen nicht funktionierende Befehle und einen falschen Repo-Link; keine Tests enthalten (P5)
+- [ ] H12 `node_modules`-Volume verdeckt neue Abhängigkeiten nach Rebuild (P5)
 
 ### 3. Verbesserungen
 
