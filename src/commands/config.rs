@@ -13,7 +13,7 @@ pub async fn run(args: ConfigArgs) -> Result<()> {
             let mut cfg = GlobalConfig::load()?;
             cfg.set(&key, &value)?;
             cfg.save()?;
-            output::success(&format!("set {key} = {value}"));
+            output::success(&format!("{key} = {}", cfg.get_redacted(&key)?));
         }
         ConfigAction::Get { key } => {
             let cfg = GlobalConfig::load()?;

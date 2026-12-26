@@ -14,6 +14,7 @@ use crate::config::ports::PortRegistry;
 use crate::config::registry::Registry;
 use crate::core::docker;
 use crate::core::project_file::ProjectFile;
+use crate::utils::fs::write_project_file;
 use crate::utils::output;
 
 pub async fn run(args: RenameArgs) -> Result<()> {
@@ -74,7 +75,7 @@ pub async fn run(args: RenameArgs) -> Result<()> {
         let new_prefix = format!("container_name: {}-", args.new_name);
         if raw.contains(&old_prefix) {
             let updated = raw.replace(&old_prefix, &new_prefix);
-            if crate::utils::fs::write_atomic(&compose_path, &updated).is_ok() {
+            if write_project_file(&new_path, "docker-compose.yml", &updated).is_ok() {
                 output::success("Container-Namen in docker-compose.yml aktualisiert");
             }
         }

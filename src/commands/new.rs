@@ -27,6 +27,7 @@ use crate::config::registry::{ProjectEntry, Registry};
 use crate::core::git as skap_git;
 use crate::core::ports as port_core;
 use crate::core::templates::Template;
+use crate::utils::fs::{copy_project_file, write_project_file};
 use crate::utils::output;
 
 pub async fn run(args: NewArgs) -> Result<()> {
@@ -86,7 +87,7 @@ pub async fn run(args: NewArgs) -> Result<()> {
     let example = target_dir.join(".env.example");
     let dotenv = target_dir.join(".env");
     if example.exists() && !dotenv.exists() {
-        let _ = std::fs::copy(&example, &dotenv);
+        let _ = copy_project_file(&target_dir, ".env.example", ".env");
     }
 
     output::success(&format!(
@@ -206,6 +207,6 @@ fn write_license(target_dir: &std::path::Path, name: &str, author: &str) -> Resu
         ),
         other => format!("{other} License\nCopyright (c) {year} {author}\n"),
     };
-    std::fs::write(target_dir.join("LICENSE"), body)?;
+    write_project_file(target_dir, "LICENSE", &body)?;
     Ok(())
 }

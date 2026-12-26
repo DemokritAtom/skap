@@ -31,13 +31,7 @@ impl PortRegistry {
 
     pub fn load() -> Result<Self> {
         let path = Self::path()?;
-        if !path.exists() {
-            let r = Self::default();
-            r.save()?;
-            return Ok(r);
-        }
-        let raw = std::fs::read_to_string(&path)
-            .with_context(|| format!("failed to read {}", path.display()))?;
+        let raw = super::read_or_create(&path, "", 0o644)?;
         let r: Self =
             toml::from_str(&raw).with_context(|| format!("failed to parse {}", path.display()))?;
         Ok(r)

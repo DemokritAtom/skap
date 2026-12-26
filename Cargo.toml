@@ -7,7 +7,6 @@ authors = ["skap contributors"]
 description = "A lean, fast Linux CLI for managing dev projects"
 license = "MIT"
 repository = "https://github.com/DemokritAtom/skap"
-homepage = "https://github.com/DemokritAtom/skap"
 readme = "README.md"
 keywords = ["cli", "dev", "scaffold", "docker", "project"]
 categories = ["command-line-utilities", "development-tools"]

@@ -13,6 +13,7 @@ use crate::commands::common::resolve_project;
 use crate::config::ports::PortRegistry;
 use crate::config::registry::Registry;
 use crate::core::{docker, ports as port_core};
+use crate::utils::fs::{copy_project_file, write_project_file};
 use crate::utils::output;
 
 pub async fn run(args: FixArgs) -> Result<()> {
@@ -95,7 +96,7 @@ fn fix_ports(
         output::info("abgebrochen");
         return Ok(());
     }
-    crate::utils::fs::write_atomic(&compose_path, &new_raw)?;
+    write_project_file(dir, "docker-compose.yml", &new_raw)?;
 
     // Update registry entries.
     entry.ports = changes.iter().map(|(_, n)| *n).collect();
@@ -158,7 +159,7 @@ fn fix_env(dir: &Path) -> Result<()> {
         return Ok(());
     }
     if !real.exists() {
-        std::fs::copy(&example, &real)?;
+        copy_project_file(dir, ".env.example", ".env")?;
         output::success(".env created from .env.example");
         return Ok(());
     }
@@ -179,7 +180,7 @@ fn fix_env(dir: &Path) -> Result<()> {
     for k in &missing {
         real_text.push_str(&format!("{k}=\n"));
     }
-    std::fs::write(&real, real_text)?;
+    write_project_file(dir, ".env", &real_text)?;
     output::success(&format!("added {} missing key(s) to .env", missing.len()));
     Ok(())
 }
@@ -254,7 +255,8 @@ fn walkdir(root: &Path) -> Vec<std::fs::DirEntry> {
         if let Ok(rd) = std::fs::read_dir(&d) {
             for e in rd.flatten() {
                 let p = e.path();
-                if p.is_dir()
+                // Never descend through symlinks: they may leave the project.
+                if e.file_type().is_ok_and(|t| t.is_dir())
                     && !p.ends_with(".git")
                     && !p.ends_with("node_modules")
                     && !p.ends_with("target")
