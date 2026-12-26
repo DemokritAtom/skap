@@ -6,6 +6,22 @@
 use anyhow::Result;
 use clap::Parser;
 
+/// Shadow std's versions, which panic if the reader is gone: `skap list |
+/// head -1` must end quietly, and a closed pipe must not abort a command
+/// that is in the middle of changing something.
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 mod cli;
 mod commands;
 mod config;

@@ -30,7 +30,7 @@ pub async fn run(args: ListArgs) -> Result<()> {
             docker: docker_label(status, e.docker, e.archived),
             git: git_label(e.git, !e.git_remote.is_empty()),
             ports: if e.ports.is_empty() {
-                "─".to_string()
+                output::dash().to_string()
             } else {
                 e.ports
                     .iter()
@@ -63,7 +63,7 @@ pub async fn run(args: ListArgs) -> Result<()> {
     print_row(&header, &widths, true);
     println!(
         "{}",
-        "─".repeat(widths.iter().sum::<usize>() + widths.len() * 2)
+        output::rule(widths.iter().sum::<usize>() + widths.len() * 2)
     );
     for r in &rows {
         print_row(r, &widths, false);
@@ -82,7 +82,7 @@ struct Row {
 
 fn docker_label(s: Status, has_docker: bool, archived: bool) -> String {
     if !has_docker {
-        return "─".into();
+        return output::dash().into();
     }
     if archived {
         return output::status_symbol(Status::Down);
@@ -114,10 +114,6 @@ fn compute_widths<'a, I: Iterator<Item = &'a Row>>(rows: I) -> [usize; 6] {
             .iter()
             .enumerate()
         {
-            // Approximate display width by visible char count (ANSI color
-            // codes from the `colored` crate are invisible and must not
-            // count towards column width); emoji are wide but this keeps
-            // the implementation dependency-free.
             let len = output::visible_width(s);
             if len > w[i] {
                 w[i] = len;

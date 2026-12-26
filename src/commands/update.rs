@@ -39,8 +39,8 @@ pub async fn run() -> Result<()> {
         output::info(&format!(
             "Neue Version verfügbar: {latest}  (du hast {current})"
         ));
-        println!("  • npm i -g @demokrit/skap");
-        println!("  • curl -fsSL https://raw.githubusercontent.com/DemokritAtom/skap/main/install.sh | sh");
+        println!("  {} npm i -g @demokrit/skap", output::dot());
+        println!("  {} curl -fsSL https://raw.githubusercontent.com/DemokritAtom/skap/main/install.sh | sh", output::dot());
         println!();
         output::step(&format!("Release: {}", r.html_url));
     }

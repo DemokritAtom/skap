@@ -24,7 +24,7 @@ async fn list(args: PortsListArgs) -> Result<()> {
         "Port".bold(),
         "Status".bold()
     );
-    println!("{}", "─".repeat(60).dimmed());
+    println!("{}", output::rule(60).dimmed());
 
     let entries = reg.entries();
     if entries.is_empty() {

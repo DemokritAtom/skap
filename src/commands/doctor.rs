@@ -9,7 +9,8 @@ use colored::Colorize;
 use crate::commands::common::docker_statuses;
 use crate::config::ports::PortRegistry;
 use crate::config::registry::Registry;
-use crate::core::{docker, ports as port_core};
+use crate::core::docker;
+use crate::utils::output;
 
 pub async fn run() -> Result<()> {
     section("SYSTEM");
@@ -29,9 +30,14 @@ pub async fn run() -> Result<()> {
                     .next()
                     .unwrap_or("")
                     .to_string();
-                println!("  {}  {:<10} {}", "✓".green(), label, v.dimmed());
+                println!(
+                    "  {}  {:<10} {}",
+                    output::check().green(),
+                    label,
+                    v.dimmed()
+                );
             }
-            _ => println!("  {}  {:<10} not installed", "✗".red(), label),
+            _ => println!("  {}  {:<10} not installed", output::cross().red(), label),
         }
     }
 
@@ -48,22 +54,37 @@ pub async fn run() -> Result<()> {
     for ((name, e), status) in registry.projects.iter().zip(statuses) {
         let path = std::path::Path::new(&e.path);
         if !path.exists() {
-            println!("  {}  {:<15} path missing ({})", "✗".red(), name, e.path);
+            println!(
+                "  {}  {:<15} path missing ({})",
+                output::cross().red(),
+                name,
+                e.path
+            );
             recommendations.push(format!("skap archive {name}  (path missing)"));
             continue;
         }
         if e.docker {
             match status {
-                docker::Status::Up => println!("  {}  {:<15} alles ok", "✓".green(), name),
-                docker::Status::Down => println!("  {}  {:<15} stopped", "·".dimmed(), name),
+                docker::Status::Up => {
+                    println!("  {}  {:<15} alles ok", output::check().green(), name)
+                }
+                docker::Status::Down => {
+                    println!("  {}  {:<15} stopped", output::dot().dimmed(), name)
+                }
                 docker::Status::Error => {
-                    println!("  {}  {:<15} compose error", "⚠".yellow(), name);
+                    println!(
+                        "  {}  {:<15} compose error",
+                        output::caution().yellow(),
+                        name
+                    );
                     recommendations.push(format!("skap fix docker {name}"));
                 }
-                docker::Status::Unknown => println!("  {}  {:<15} no docker", "·".dimmed(), name),
+                docker::Status::Unknown => {
+                    println!("  {}  {:<15} no docker", output::dot().dimmed(), name)
+                }
             }
         } else {
-            println!("  {}  {:<15} (no docker)", "·".dimmed(), name);
+            println!("  {}  {:<15} (no docker)", output::dot().dimmed(), name);
         }
     }
 
@@ -81,16 +102,10 @@ pub async fn run() -> Result<()> {
             had_conflict = true;
             println!(
                 "  {}  Port {}  shared by: {}",
-                "⚠".yellow(),
+                output::caution().yellow(),
                 port,
                 owners.join(", ")
             );
-        } else if !port_core::is_port_free(*port) {
-            // Reserved by us but bound by something we can't see (could be
-            // our own running container, which is fine).
-            // Heuristic: if no project owns that port via docker status,
-            // it's worth noting.
-            // Skip noisy output here.
         }
     }
     if !had_conflict {
@@ -101,7 +116,7 @@ pub async fn run() -> Result<()> {
         println!();
         section("EMPFEHLUNGEN");
         for r in &recommendations {
-            println!("  → {r}");
+            println!("  {} {r}", output::arrow());
         }
     }
     Ok(())

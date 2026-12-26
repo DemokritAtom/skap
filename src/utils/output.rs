@@ -49,11 +49,16 @@ fn emoji_terminal_supported() -> bool {
         return false;
     }
     let term_ok = std::env::var("TERM").map(|t| t != "dumb").unwrap_or(false);
-    let lang_ok = std::env::var("LANG")
-        .or_else(|_| std::env::var("LC_ALL"))
-        .map(|l| l.to_uppercase().contains("UTF"))
-        .unwrap_or(false);
-    term_ok && lang_ok
+    term_ok && is_utf8_locale(|name| std::env::var(name).ok())
+}
+
+/// POSIX precedence: LC_ALL, then LC_CTYPE, then LANG; empty means unset.
+fn is_utf8_locale(var: impl Fn(&str) -> Option<String>) -> bool {
+    ["LC_ALL", "LC_CTYPE", "LANG"]
+        .into_iter()
+        .filter_map(var)
+        .find(|value| !value.is_empty())
+        .is_some_and(|value| value.to_uppercase().contains("UTF"))
 }
 
 /// Symbols for the docker compose status of a project. Returned as a
@@ -65,14 +70,14 @@ pub fn status_symbol(s: crate::core::docker::Status) -> String {
             Up => "🟢 UP".to_string(),
             Down => "⚪ OFF".to_string(),
             Error => "🔴 ERR".to_string(),
-            Unknown => "─".to_string(),
+            Unknown => dash().to_string(),
         }
     } else {
         match s {
-            Up => "UP ".green().to_string(),
+            Up => "UP".green().to_string(),
             Down => "OFF".to_string(),
             Error => "ERR".red().to_string(),
-            Unknown => "-  ".to_string(),
+            Unknown => dash().to_string(),
         }
     }
 }
@@ -92,7 +97,7 @@ pub fn port_status_symbol(in_use: bool) -> String {
     }
 }
 
-/// Character count of `s` ignoring ANSI escape sequences (`\x1b[...m`).
+/// Terminal columns taken by `s`, ignoring ANSI escape sequences (`\x1b[...m`).
 /// Table layout code needs this instead of `s.chars().count()` for any
 /// string that may have already been colored via the `colored` crate –
 /// counting the escape bytes as visible characters throws off column
@@ -111,47 +116,93 @@ pub fn visible_width(s: &str) -> usize {
                 }
             }
         } else {
-            width += 1;
+            width += if is_wide(c) { 2 } else { 1 };
         }
     }
     width
+}
+
+/// Emoji drawn two columns wide – those skap uses itself (🟢 ⚪ 🔴) and
+/// the common pictograph blocks. ✓ ✗ ⚠ are narrow.
+fn is_wide(c: char) -> bool {
+    matches!(c, '\u{26AA}' | '\u{26AB}' | '\u{1F300}'..='\u{1FAFF}')
+}
+
+// ---------------------------------------------------------------------------
+// Symbols. Commands must use these instead of literal characters, so that
+// `--no-emoji` really yields ASCII.
+// ---------------------------------------------------------------------------
+
+fn sym(emoji: &'static str, plain: &'static str) -> &'static str {
+    if emoji_enabled() {
+        emoji
+    } else {
+        plain
+    }
+}
+
+/// Success.
+pub fn check() -> &'static str {
+    sym("✓", "[ok]")
+}
+
+/// Failure.
+pub fn cross() -> &'static str {
+    sym("✗", "[!!]")
+}
+
+/// Warning.
+pub fn caution() -> &'static str {
+    sym("⚠", "[??]")
+}
+
+/// Subordinate or neutral item.
+pub fn dot() -> &'static str {
+    sym("·", "..")
+}
+
+/// Hint, or "becomes".
+pub fn arrow() -> &'static str {
+    sym("→", "->")
+}
+
+/// Empty table cell.
+pub fn dash() -> &'static str {
+    sym("─", "-")
+}
+
+/// Horizontal line, `width` columns wide.
+pub fn rule(width: usize) -> String {
+    dash().repeat(width)
 }
 
 // ---------------------------------------------------------------------------
 // Print helpers
 // ---------------------------------------------------------------------------
 
-fn sym(emoji: &str, plain: &str) -> String {
-    if emoji_enabled() {
-        emoji.to_string()
-    } else {
-        plain.to_string()
-    }
-}
-
 /// Green checkmark – successful operation.
 pub fn success(msg: &str) {
-    println!("{} {}", sym("✓", "[ok]").green().bold(), msg);
+    println!("{} {}", check().green().bold(), msg);
 }
 
 /// Red cross – fatal/expected error written to stderr.
 pub fn error(msg: &str) {
-    eprintln!("{} {}", sym("✗", "[!!]").red().bold(), msg);
+    eprintln!("{} {}", cross().red().bold(), msg);
 }
 
-/// Yellow warning sign – non-fatal issue.
+/// Yellow warning sign – non-fatal issue written to stderr.
 pub fn warn(msg: &str) {
-    println!("{} {}", sym("⚠", "[?]").yellow().bold(), msg);
+    eprintln!("{} {}", caution().yellow().bold(), msg);
 }
 
 /// Cyan arrow – hint, suggested next action, or generic info.
 pub fn info(msg: &str) {
-    println!("{} {}", sym("→", "->").cyan(), msg);
+    println!("{} {}", arrow().cyan(), msg);
 }
 
 /// Dimmed dot – subordinate progress step.
 pub fn step(msg: &str) {
-    println!("{} {}", sym("·", "..").dimmed(), msg);
+    println!("{} {}", dot().dimmed(), msg);
 }
 
 #[cfg(test)]
@@ -172,6 +223,29 @@ mod tests {
     fn visible_width_matches_plain_char_count_without_colors() {
         assert_eq!(visible_width("hello"), 5);
         assert_eq!(visible_width(""), 0);
+    }
+
+    #[test]
+    fn visible_width_counts_emoji_as_two_columns() {
+        assert_eq!(visible_width("🟢 UP"), 5);
+        assert_eq!(visible_width("⚪ OFF"), 6);
+        assert_eq!(visible_width("🔴 ERR"), 6);
+        assert_eq!(visible_width("✓ ─ ⚠"), 5);
+    }
+
+    #[test]
+    fn locale_precedence() {
+        let utf8 = |vars: &[(&str, &str)]| {
+            is_utf8_locale(|name| {
+                let var = vars.iter().find(|(n, _)| *n == name)?;
+                Some(var.1.to_string())
+            })
+        };
+        assert!(utf8(&[("LANG", "de_DE.UTF-8")]));
+        assert!(utf8(&[("LANG", "C"), ("LC_CTYPE", "C.utf8")]));
+        assert!(!utf8(&[("LANG", "de_DE.UTF-8"), ("LC_ALL", "C")]));
+        assert!(utf8(&[("LANG", "de_DE.UTF-8"), ("LC_ALL", "")]));
+        assert!(!utf8(&[]));
     }
 
     #[test]

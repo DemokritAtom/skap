@@ -227,3 +227,38 @@ fn symlinks_in_a_repo_are_not_written_through() {
     assert_eq!(s.read("home/.profile"), "original\n");
     assert!(!s.root.join("home/workflows").exists());
 }
+
+#[test]
+fn closed_output_pipe_is_no_error() {
+    let s = Sandbox::new(26480);
+    let run = |args: &[&str]| {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut cmd = s.cmd_in(common::SKAP, &s.dev(), args);
+        cmd.stdout(writer).output().unwrap()
+    };
+    for args in [&["new", "a"][..], &["list"], &["doctor"], &["--help"]] {
+        let out = run(args);
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    }
+    assert!(s.dev().join("a/.skap.toml").exists());
+}
+
+#[test]
+fn ascii_mode_prints_no_symbols() {
+    let s = Sandbox::new(26490);
+    s.skap(&["new", "a", "--no-git"]).ok();
+    for args in [
+        &["list"][..],
+        &["status", "a"],
+        &["ports", "list"],
+        &["tag", "list"],
+        &["doctor"],
+        &["rename", "a", "b"],
+    ] {
+        let out = s.skap(args).ok();
+        let symbol = |c: char| "✓✗⚠·→─•🟢⚪🔴".contains(c);
+        assert!(!out.out.contains(symbol), "{args:?}: {}", out.out);
+        assert!(!out.err.contains(symbol), "{args:?}: {}", out.err);
+    }
+}

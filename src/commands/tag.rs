@@ -69,7 +69,7 @@ fn list(a: TagListArgs) -> Result<()> {
     let width = reg.projects.keys().map(|n| n.len()).max().unwrap_or(0);
     for (name, e) in &reg.projects {
         let tags = if e.tags.is_empty() {
-            "─".dimmed().to_string()
+            output::dash().dimmed().to_string()
         } else {
             e.tags.join(", ")
         };

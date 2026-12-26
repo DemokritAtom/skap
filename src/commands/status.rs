@@ -32,12 +32,12 @@ pub async fn run(args: StatusArgs) -> Result<()> {
                 } else {
                     format!("remote: {}", e.git_remote)
                 };
-                format!("✓ {dirty}  (branch: {branch}, {remote})")
+                format!("{} {dirty}  (branch: {branch}, {remote})", output::check())
             }
-            None => "✓ initialized".into(),
+            None => format!("{} initialized", output::check()),
         }
     } else {
-        "─ no git".into()
+        format!("{} no git", output::dash())
     };
     println!("{:<11} {}", "Git:".bold(), git_str);
 
@@ -45,13 +45,13 @@ pub async fn run(args: StatusArgs) -> Result<()> {
     let dstr = if e.docker {
         output::status_symbol(docker::status(dir))
     } else {
-        "─ no docker".into()
+        format!("{} no docker", output::dash())
     };
     println!("{:<11} {}", "Docker:".bold(), dstr);
 
     // Ports
     let pstr = if e.ports.is_empty() {
-        "─".into()
+        output::dash().into()
     } else {
         e.ports
             .iter()
@@ -63,7 +63,7 @@ pub async fn run(args: StatusArgs) -> Result<()> {
 
     // Tags
     let tstr = if e.tags.is_empty() {
-        "─".into()
+        output::dash().into()
     } else {
         e.tags.join(", ")
     };

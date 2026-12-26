@@ -19,7 +19,7 @@ pub async fn run(args: DeleteArgs) -> Result<()> {
 
     // If not --yes, ask for confirmation
     if !args.yes && !args.keep_files {
-        println!("\n⚠ Projekt \"{}\" löschen?", name);
+        println!("\n{} Projekt \"{name}\" löschen?", output::caution());
         println!("  Pfad:   {}", entry.path);
         println!(
             "  Ports:  {}",

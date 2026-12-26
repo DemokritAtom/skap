@@ -94,8 +94,10 @@ pub async fn run(args: RenameArgs) -> Result<()> {
     }
 
     output::success(&format!(
-        "Projekt \"{}\" → \"{}\"",
-        args.old_name, args.new_name
+        "Projekt \"{}\" {} \"{}\"",
+        args.old_name,
+        output::arrow(),
+        args.new_name
     ));
     Ok(())
 }

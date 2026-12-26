@@ -71,7 +71,7 @@ fn fix_ports(
         conflicts.len()
     ));
     for c in &conflicts {
-        println!("  · {}", c);
+        println!("  {} {c}", output::dot());
     }
 
     let port_reg = PortRegistry::load()?;
@@ -94,7 +94,7 @@ fn fix_ports(
 
     println!();
     for (o, n) in &changes {
-        println!("  {o} → {n}");
+        println!("  {o} {} {n}", output::arrow());
     }
     let confirm = Confirm::new()
         .with_prompt("Ports ändern?")
