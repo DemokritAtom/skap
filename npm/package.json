@@ -6,11 +6,15 @@
     "skap": "bin/skap"
   },
   "scripts": {
-    "postinstall": "node install.js"
+    "postinstall": "node install.js",
+    "prepublishOnly": "test -s SHA256SUMS",
+    "test": "node --test test/npm.test.js test/install-sh.test.js"
   },
   "files": [
     "bin/",
+    "lib/",
     "install.js",
+    "SHA256SUMS",
     "README.md",
     "LICENSE"
   ],
@@ -21,6 +25,7 @@
   "homepage": "https://github.com/DemokritAtom/skap#readme",
   "license": "MIT",
   "keywords": ["cli", "scaffold", "docker", "dev", "project", "skap"],
+  "engines": { "node": ">=14" },
   "os": ["linux", "darwin"],
   "cpu": ["x64", "arm64"]
 }
