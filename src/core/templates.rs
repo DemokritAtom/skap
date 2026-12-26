@@ -12,7 +12,7 @@
 //! `include_str!` so the binary stays a single file.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -153,24 +153,6 @@ fn to_pascal(s: &str) -> String {
 
 fn to_snake(s: &str) -> String {
     s.replace(['-', ' '], "_").to_ascii_lowercase()
-}
-
-/// Optionally locate a template directory on disk (for development &
-/// user-provided templates). Returns `Some(path)` if `templates/<name>/`
-/// exists relative to the current working directory or `$SKAP_TEMPLATES`.
-#[allow(dead_code)]
-pub fn find_template_dir(name: &str) -> Option<PathBuf> {
-    if let Ok(env) = std::env::var("SKAP_TEMPLATES") {
-        let p = PathBuf::from(env).join(name);
-        if p.is_dir() {
-            return Some(p);
-        }
-    }
-    let p = PathBuf::from("templates").join(name);
-    if p.is_dir() {
-        return Some(p);
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------

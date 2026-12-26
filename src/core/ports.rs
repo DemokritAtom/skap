@@ -18,17 +18,8 @@ pub fn is_port_free(port: u16) -> bool {
 }
 
 /// Find the next free port at or above `base`, skipping any port that is
-/// either already bound or reserved in the persistent registry.
-///
-/// A port is considered "free" only if both checks pass.
-#[allow(dead_code)]
-pub fn find_free_port(base: u16, registry: &PortRegistry) -> u16 {
-    find_free_port_excluding(base, registry, &[])
-}
-
-/// Like [`find_free_port`] but additionally skips ports listed in `extra`
-/// (used when allocating multiple ports in one batch so we don't return
-/// duplicates).
+/// already bound, reserved in the persistent registry, or listed in `extra`
+/// (used when allocating multiple ports in one batch).
 pub fn find_free_port_excluding(base: u16, registry: &PortRegistry, extra: &[u16]) -> u16 {
     let reserved = registry.reserved();
     let mut port = base.max(1);

@@ -76,17 +76,6 @@ fn copy_dir_recursive(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Pretty-print an absolute path with `~` for the user's home directory.
-#[allow(dead_code)]
-pub fn home_relative(path: &Path) -> String {
-    if let Some(home) = dirs::home_dir() {
-        if let Ok(stripped) = path.strip_prefix(&home) {
-            return format!("~/{}", stripped.display());
-        }
-    }
-    path.display().to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

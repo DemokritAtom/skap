@@ -57,17 +57,6 @@ impl PortRegistry {
             .insert(service.to_string(), port);
     }
 
-    /// Release a single service's reservation.
-    #[allow(dead_code)]
-    pub fn release(&mut self, project: &str, service: &str) {
-        if let Some(services) = self.ports.get_mut(project) {
-            services.remove(service);
-            if services.is_empty() {
-                self.ports.remove(project);
-            }
-        }
-    }
-
     /// All ports currently reserved for any project/service.
     pub fn reserved(&self) -> Vec<u16> {
         self.ports
@@ -139,14 +128,6 @@ mod tests {
             *reg.ports.get("api-gateway").unwrap().get("app").unwrap(),
             3001
         );
-    }
-
-    #[test]
-    fn release_single_service_drops_empty_project() {
-        let mut reg = PortRegistry::default();
-        reg.reserve("proj", "app", 3000);
-        reg.release("proj", "app");
-        assert!(!reg.ports.contains_key("proj"));
     }
 
     #[test]

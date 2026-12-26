@@ -3,7 +3,6 @@
 //! to stack autodetection.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
@@ -113,6 +112,3 @@ fn guess_name(url: &str) -> String {
     let stripped = last.strip_suffix(".git").unwrap_or(last);
     stripped.to_string()
 }
-
-#[allow(dead_code)]
-fn _silence(_: &PathBuf) {}

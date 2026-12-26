@@ -1,5 +1,4 @@
-//! Cross-cutting helpers: filesystem, processes, terminal output.
+//! Cross-cutting helpers: filesystem, terminal output.
 
 pub mod fs;
 pub mod output;
-pub mod process;

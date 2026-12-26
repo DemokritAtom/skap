@@ -2,8 +2,6 @@
 //!
 //! Each constant is `[(relative_path, contents)]`.
 
-#![allow(dead_code)]
-
 pub const DOCKER_ONLY: &[(&str, &str)] = &[
     (
         ".dockerignore.tera",
