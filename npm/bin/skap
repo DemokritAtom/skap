@@ -1,27 +1,45 @@
 #!/usr/bin/env node
-// Thin shim that execs the platform binary downloaded by install.js.
-// install.js overwrites this exact file with the native binary on
-// success, so under normal operation this JS never actually runs.
+/**
+ * Launcher for the native binary; downloads it first if postinstall did not.
+ *
+ * Deliberately stays JavaScript instead of being replaced by the binary: that
+ * costs Node's start-up time, but works the same with every package manager.
+ */
 'use strict';
-const path = require('path');
-const { spawn } = require('child_process');
-const bin = path.join(__dirname, '..', 'bin', 'skap');
 
-// If install.js's postinstall never ran or failed (offline install,
-// unsupported platform, network blocked), `bin` still resolves to this
-// very file. Spawning it would just re-launch this same shim forever.
-if (path.resolve(bin) === path.resolve(__filename)) {
-  console.error(
-    '[skap] native binary missing – postinstall did not download it.\n' +
-      '[skap] retry with: npm install -g @demokrit/skap --foreground-scripts\n' +
-      '[skap] or download manually: https://github.com/DemokritAtom/skap/releases'
-  );
-  process.exit(1);
+const os = require('os');
+const { spawn } = require('child_process');
+const { findBinary, install, VERSION } = require('../lib/download');
+
+function run(binary) {
+  const child = spawn(binary, process.argv.slice(2), { stdio: 'inherit' });
+
+  // Ctrl-C in a terminal already reaches the whole process group. Forwarding it
+  // too would interrupt twice, which makes docker compose kill containers.
+  const tty = [0, 1, 2].some((fd) => require('tty').isatty(fd));
+  const forward = (signal) => child.kill(signal);
+  const ignore = () => {};
+  process.on('SIGINT', tty ? ignore : forward);
+  process.on('SIGQUIT', tty ? ignore : forward);
+  process.on('SIGTERM', forward);
+  process.on('SIGHUP', forward);
+
+  child.on('error', (err) => {
+    console.error(`[skap] ${binary} lässt sich nicht starten: ${err.message}`);
+    process.exit(1);
+  });
+  child.on('exit', (code, signal) => {
+    process.exit(signal ? 128 + os.constants.signals[signal] : code);
+  });
 }
 
-const child = spawn(bin, process.argv.slice(2), { stdio: 'inherit' });
-child.on('exit', (code) => process.exit(code ?? 1));
-child.on('error', (err) => {
-  console.error('failed to launch skap binary:', err.message);
+async function main() {
+  run(findBinary() || (await install()));
+}
+
+main().catch((err) => {
+  console.error(`[skap] Binary fehlt und Download fehlgeschlagen: ${err.message}`);
+  console.error(`[skap] manuell: https://github.com/DemokritAtom/skap/releases/tag/v${VERSION}`);
+  console.error('[skap] oder: cargo install --git https://github.com/DemokritAtom/skap');
   process.exit(1);
 });
