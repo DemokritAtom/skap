@@ -2,3 +2,5 @@
 .DS_Store
 *.swp
 /test-*
+/npm/vendor
+/npm/SHA256SUMS
