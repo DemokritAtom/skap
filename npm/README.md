@@ -31,7 +31,7 @@ skap add github myapp         # GitHub Remote anlegen
 npm install -g @demokrit/skap
 ```
 
-> Erfordert Node.js ≥ 14. Das passende Binary für deine Plattform wird automatisch heruntergeladen.
+> Erfordert Node.js ≥ 14. Das passende Binary für deine Plattform wird automatisch heruntergeladen und per SHA-256 geprüft – bei der Installation oder, wenn npm keine Install-Skripte ausführt (npm 12, `--ignore-scripts`), beim ersten Start. Hinter einem Proxy (`HTTPS_PROXY`) wird dafür `curl` benötigt.
 
 **Unterstützte Plattformen:**
 
@@ -613,17 +613,17 @@ backend  = 8000
 
 | Kanal | Befehl |
 |---|---|
-| crates.io | `cargo install skap` |
 | npm | `npm install -g @demokrit/skap` |
 | Shell | `curl -fsSL …/install.sh \| sh` |
+| Aus dem Quellcode | `cargo install --git https://github.com/DemokritAtom/skap` |
 | GitHub Release | Binary direkt herunterladen |
 
 **Unterstützte Plattformen:**
 
 | Platform | Target |
 |---|---|
-| Linux x64 | `x86_64-unknown-linux-gnu` |
-| Linux arm64 | `aarch64-unknown-linux-gnu` |
+| Linux x64 | `x86_64-unknown-linux-musl` (statisch) |
+| Linux arm64 | `aarch64-unknown-linux-musl` (statisch) |
 | macOS x64 | `x86_64-apple-darwin` |
 | macOS arm64 | `aarch64-apple-darwin` |
 
@@ -633,10 +633,11 @@ backend  = 8000
 
 Trigger: `git tag v*`
 
-1. Cross-compile für alle 4 Targets via `cross`
-2. Binaries als GitHub Release Assets hochladen
-3. `cargo publish` → crates.io
+1. Tag gegen `Cargo.toml` und `npm/package.json` prüfen, dann die komplette CI
+2. Build für alle 4 Targets (Linux statisch mit musl)
+3. GitHub Release mit allen Binaries und `SHA256SUMS`
 4. `npm publish` → npm-Registry
+5. `cargo publish` → crates.io, nur wenn `CARGO_REGISTRY_TOKEN` hinterlegt ist
 
 ---
 
