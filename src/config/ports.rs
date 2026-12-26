@@ -8,7 +8,7 @@
 //! is ambiguous under prefix matching: deleting/renaming project "api"
 //! would also match reservations belonging to an unrelated project
 //! named "api-gateway". Keying by the exact project name removes that
-//! ambiguity entirely.
+//! ambiguity entirely. Files still using flat keys are migrated on load.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -16,12 +16,67 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use super::registry::Registry;
 use crate::utils::fs::write_atomic;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PortRegistry {
     #[serde(default)]
     pub ports: BTreeMap<String, BTreeMap<String, u16>>,
+}
+
+/// On-disk shape: nested tables, or the flat `"<project>-<service>" = port`
+/// keys of early versions (possibly mixed).
+#[derive(Deserialize)]
+struct PortsFile {
+    #[serde(default)]
+    ports: BTreeMap<String, Entry>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Entry {
+    Services(BTreeMap<String, u16>),
+    Flat(u16),
+}
+
+impl PortsFile {
+    /// Resolve flat keys against the registered `projects`; the longest
+    /// matching name wins ("api-gateway-app" belongs to "api-gateway").
+    ///
+    /// Keys without a registered project are kept, split at the last dash:
+    /// they still show up in `skap ports list` under the same label and
+    /// keep blocking their port, and `skap new` clears leftovers when it
+    /// (re-)uses the project name.
+    fn migrate(self, projects: &[String]) -> PortRegistry {
+        let mut reg = PortRegistry::default();
+        let mut flat = Vec::new();
+        for (key, entry) in self.ports {
+            match entry {
+                Entry::Services(services) => {
+                    reg.ports.insert(key, services);
+                }
+                Entry::Flat(port) => flat.push((key, port)),
+            }
+        }
+        for (key, port) in flat {
+            let (project, service) = projects
+                .iter()
+                .filter_map(|p| Some((p.as_str(), key.strip_prefix(p.as_str())?)))
+                .filter_map(|(p, rest)| Some((p, rest.strip_prefix('-')?)))
+                .filter(|(_, service)| !service.is_empty())
+                .max_by_key(|(p, _)| p.len())
+                .or_else(|| key.rsplit_once('-'))
+                .unwrap_or((&key, "app"));
+            // An entry already in the new format is the more recent one.
+            reg.ports
+                .entry(project.to_string())
+                .or_default()
+                .entry(service.to_string())
+                .or_insert(port);
+        }
+        reg
+    }
 }
 
 impl PortRegistry {
@@ -32,9 +87,15 @@ impl PortRegistry {
     pub fn load() -> Result<Self> {
         let path = Self::path()?;
         let raw = super::read_or_create(&path, "", 0o644)?;
-        let r: Self =
+        let file: PortsFile =
             toml::from_str(&raw).with_context(|| format!("failed to parse {}", path.display()))?;
-        Ok(r)
+        let has_flat_keys = file.ports.values().any(|e| matches!(e, Entry::Flat(_)));
+        let projects = if has_flat_keys {
+            Registry::load()?.projects.into_keys().collect()
+        } else {
+            Vec::new()
+        };
+        Ok(file.migrate(&projects))
     }
 
     pub fn save(&self) -> Result<()> {
@@ -63,6 +124,19 @@ impl PortRegistry {
     /// project is deleted or its ports are re-assigned.
     pub fn release_project(&mut self, project: &str) {
         self.ports.remove(project);
+    }
+
+    /// Swap ports of `project` according to `changes` (old -> new). Ports
+    /// without a reservation so far get one named `port-<new>`.
+    pub fn replace_ports(&mut self, project: &str, changes: &BTreeMap<u16, u16>) {
+        let services = self.ports.entry(project.to_string()).or_default();
+        let known: Vec<u16> = services.values().copied().collect();
+        for port in services.values_mut() {
+            *port = *changes.get(port).unwrap_or(port);
+        }
+        for (_, new) in changes.iter().filter(|(old, _)| !known.contains(old)) {
+            services.insert(format!("port-{new}"), *new);
+        }
     }
 
     /// Move every reservation from `old` to `new` (used by `skap rename`).
@@ -122,6 +196,47 @@ mod tests {
             *reg.ports.get("api-gateway").unwrap().get("app").unwrap(),
             3001
         );
+    }
+
+    #[test]
+    fn replace_ports_keeps_services_and_other_ports() {
+        let mut reg = PortRegistry::default();
+        reg.reserve("shop", "web", 3000);
+        reg.reserve("shop", "db", 5432);
+        reg.replace_ports("shop", &BTreeMap::from([(3000, 3005), (9000, 9001)]));
+        let shop = &reg.ports["shop"];
+        assert_eq!(
+            (shop["web"], shop["db"], shop["port-9001"]),
+            (3005, 5432, 9001)
+        );
+    }
+
+    #[test]
+    fn flat_keys_are_migrated() {
+        let raw = "[ports]\n\
+            api-app = 3000\n\
+            api-gateway-app = 3001\n\
+            api-gateway-my-db = 5432\n\
+            gone-web = 3002\n\
+            odd = 3003\n\
+            [ports.api]\n\
+            app = 4000\n\
+            db = 5433\n";
+        let file: PortsFile = toml::from_str(raw).unwrap();
+        let reg = file.migrate(&["api".to_string(), "api-gateway".to_string()]);
+        assert_eq!(
+            reg.entries(),
+            [
+                ("api-app".to_string(), 4000),
+                ("api-db".to_string(), 5433),
+                ("api-gateway-app".to_string(), 3001),
+                ("api-gateway-my-db".to_string(), 5432),
+                ("gone-web".to_string(), 3002),
+                ("odd-app".to_string(), 3003),
+            ]
+        );
+        assert!(reg.ports["api-gateway"].contains_key("my-db"));
+        assert!(!reg.ports["api"].contains_key("gateway-app"));
     }
 
     #[test]

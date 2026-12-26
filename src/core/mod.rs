@@ -1,5 +1,6 @@
 //! Core domain logic: ports, docker, git, github/gitlab, templates, detect.
 
+pub mod compose;
 pub mod detect;
 pub mod docker;
 pub mod git;

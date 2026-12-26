@@ -3,6 +3,7 @@
 //! Currently implements `ports`, `env`, `git`, `docker`, `permissions`,
 //! `deps` and `all` (running every check in sequence).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{bail, Result};
@@ -10,15 +11,15 @@ use dialoguer::Confirm;
 
 use crate::cli::FixArgs;
 use crate::commands::common::resolve_project;
-use crate::config::ports::PortRegistry;
-use crate::config::registry::Registry;
-use crate::core::{docker, ports as port_core};
+use crate::config::{self, ports::PortRegistry};
+use crate::core::{compose, docker, ports as port_core};
 use crate::utils::fs::{copy_project_file, write_project_file};
 use crate::utils::output;
 
 pub async fn run(args: FixArgs) -> Result<()> {
     let problem = args.problem.to_ascii_lowercase();
-    let (name, mut entry) = resolve_project(args.project.as_deref())?;
+    let (name, before) = resolve_project(args.project.as_deref())?;
+    let mut entry = before.clone();
     let dir = std::path::PathBuf::from(&entry.path);
 
     match problem.as_str() {
@@ -39,10 +40,10 @@ pub async fn run(args: FixArgs) -> Result<()> {
         other => bail!("unknown fix '{other}'"),
     }
 
-    let mut reg = Registry::load()?;
-    reg.insert(name, entry);
-    reg.save()?;
-    Ok(())
+    config::update_state(|registry, _| {
+        registry.require_mut(&name)?.apply_changes(&before, &entry);
+        Ok(())
+    })
 }
 
 fn fix_ports(
@@ -50,15 +51,17 @@ fn fix_ports(
     dir: &Path,
     entry: &mut crate::config::registry::ProjectEntry,
 ) -> Result<()> {
-    let compose_path = dir.join("docker-compose.yml");
-    if !compose_path.exists() {
-        output::warn("no docker-compose.yml – nothing to fix");
+    let Some(compose_path) = docker::compose_file(dir) else {
+        output::warn("keine Compose-Datei – nichts zu tun");
         return Ok(());
-    }
+    };
     let raw = std::fs::read_to_string(&compose_path)?;
-    let conflicts = scan_conflicts(&raw);
+    let conflicts: Vec<u16> = compose::host_ports(&raw)
+        .into_iter()
+        .filter(|p| !port_core::is_port_free(*p))
+        .collect();
     if conflicts.is_empty() {
-        output::success("no port conflicts found");
+        output::success("keine Port-Konflikte gefunden");
         return Ok(());
     }
 
@@ -71,17 +74,22 @@ fn fix_ports(
         println!("  · {}", c);
     }
 
-    let mut port_reg = PortRegistry::load()?;
-    let mut new_raw = raw.clone();
-    let mut taken = Vec::new();
-    let mut changes: Vec<(u16, u16)> = Vec::new();
-    for old in &conflicts {
-        let candidate = port_core::find_free_port_excluding(*old + 1, &port_reg, &taken);
-        taken.push(candidate);
-        // Replace `"<old>:` with `"<candidate>:` (host port mappings).
-        new_raw = new_raw.replace(&format!("\"{old}:"), &format!("\"{candidate}:"));
-        new_raw = new_raw.replace(&format!("- {old}:"), &format!("- {candidate}:"));
-        changes.push((*old, candidate));
+    let port_reg = PortRegistry::load()?;
+    let mut changes: BTreeMap<u16, u16> = BTreeMap::new();
+    for old in conflicts {
+        let taken: Vec<u16> = changes.values().copied().collect();
+        let new = port_core::find_free_port_excluding(old.saturating_add(1), &port_reg, &taken)?;
+        changes.insert(old, new);
+    }
+    let (new_raw, replaced) = compose::replace_host_ports(&raw, &changes);
+    for old in changes.keys().filter(|p| !replaced.contains(p)) {
+        output::warn(&format!(
+            "Port {old} liegt in einem Bereich – bitte von Hand ändern"
+        ));
+    }
+    changes.retain(|old, _| replaced.contains(old));
+    if changes.is_empty() {
+        return Ok(());
     }
 
     println!();
@@ -96,16 +104,19 @@ fn fix_ports(
         output::info("abgebrochen");
         return Ok(());
     }
-    write_project_file(dir, "docker-compose.yml", &new_raw)?;
 
-    // Update registry entries.
-    entry.ports = changes.iter().map(|(_, n)| *n).collect();
+    config::update_state(|_, port_reg| {
+        let reserved = port_reg.reserved();
+        if changes.values().any(|p| reserved.contains(p)) {
+            bail!("die Ports wurden inzwischen vergeben – bitte erneut versuchen");
+        }
+        port_reg.replace_ports(project, &changes);
+        let file_name = compose_path.file_name().unwrap_or_default();
+        write_project_file(dir, &file_name.to_string_lossy(), &new_raw)
+    })?;
+    entry.ports.retain(|p| !changes.contains_key(p));
+    entry.ports.extend(changes.values());
     entry.ports.sort();
-    port_reg.release_project(project);
-    for (i, (_, n)) in changes.iter().enumerate() {
-        port_reg.reserve(project, &format!("svc{i}"), *n);
-    }
-    port_reg.save()?;
 
     // Restart if it was running.
     if docker::status(dir) == docker::Status::Up {
@@ -114,41 +125,6 @@ fn fix_ports(
     }
     output::success("Ports aktualisiert");
     Ok(())
-}
-
-/// Returns the host-side ports declared in a compose file that are
-/// currently bound by another process.
-fn scan_conflicts(compose: &str) -> Vec<u16> {
-    let mut hits = Vec::new();
-    for line in compose.lines() {
-        let trimmed = line.trim();
-        if !trimmed.starts_with("- ") && !trimmed.starts_with('"') {
-            continue;
-        }
-        // Find the first `<digits>:` segment on the line.
-        let mut chars = trimmed.chars().peekable();
-        let mut buf = String::new();
-        while let Some(&c) = chars.peek() {
-            if c.is_ascii_digit() {
-                buf.push(c);
-                chars.next();
-            } else if !buf.is_empty() && c == ':' {
-                if let Ok(p) = buf.parse::<u16>() {
-                    if !port_core::is_port_free(p) {
-                        hits.push(p);
-                    }
-                }
-                buf.clear();
-                chars.next();
-            } else {
-                buf.clear();
-                chars.next();
-            }
-        }
-    }
-    hits.sort();
-    hits.dedup();
-    hits
 }
 
 fn fix_env(dir: &Path) -> Result<()> {

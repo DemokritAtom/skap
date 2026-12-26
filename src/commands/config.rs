@@ -4,15 +4,17 @@ use anyhow::Result;
 use dialoguer::Confirm;
 
 use crate::cli::{ConfigAction, ConfigArgs};
-use crate::config::global::GlobalConfig;
+use crate::config::{self, global::GlobalConfig};
 use crate::utils::output;
 
 pub async fn run(args: ConfigArgs) -> Result<()> {
     match args.action {
         ConfigAction::Set { key, value } => {
+            let lock = config::lock()?;
             let mut cfg = GlobalConfig::load()?;
             cfg.set(&key, &value)?;
             cfg.save()?;
+            drop(lock);
             output::success(&format!("{key} = {}", cfg.get_redacted(&key)?));
         }
         ConfigAction::Get { key } => {

@@ -4,7 +4,7 @@ use anyhow::Result;
 
 use crate::cli::ProjectArgs;
 use crate::commands::common::resolve_project;
-use crate::config::registry::Registry;
+use crate::config;
 use crate::core::docker;
 use crate::utils::output;
 
@@ -14,11 +14,10 @@ pub async fn run(args: ProjectArgs) -> Result<()> {
     if entry.docker && dir.exists() && docker::has_compose(&dir) {
         let _ = docker::compose(&dir, &["down"]);
     }
-    let mut reg = Registry::load()?;
-    if let Some(e) = reg.get_mut(&name) {
-        e.archived = true;
-    }
-    reg.save()?;
+    config::update_state(|registry, _| {
+        registry.require_mut(&name)?.archived = true;
+        Ok(())
+    })?;
     output::success(&format!("{name} archiviert"));
     Ok(())
 }

@@ -8,6 +8,8 @@
 
 use std::path::Path;
 
+use crate::core::docker::has_compose;
+
 /// Return the name of the closest matching built-in template, or `None`
 /// if no recognisable stack was detected.
 pub fn detect_stack(path: &Path) -> Option<&'static str> {
@@ -71,37 +73,9 @@ pub fn detect_stack(path: &Path) -> Option<&'static str> {
     }
 
     // Last resort: just docker.
-    if path.join("docker-compose.yml").exists() || path.join("docker-compose.yaml").exists() {
+    if has_compose(path) {
         return Some("docker-only");
     }
 
     None
-}
-
-/// Try to read host-side ports from a `docker-compose.yml`. Returns the
-/// raw list of declared host ports, deduplicated.
-pub fn parse_compose_ports(compose: &str) -> Vec<u16> {
-    let mut hits = Vec::new();
-    for line in compose.lines() {
-        let trimmed = line.trim();
-        if !trimmed.starts_with("- ") && !trimmed.starts_with('"') {
-            continue;
-        }
-        let mut buf = String::new();
-        for c in trimmed.chars() {
-            if c.is_ascii_digit() {
-                buf.push(c);
-            } else if !buf.is_empty() && c == ':' {
-                if let Ok(p) = buf.parse::<u16>() {
-                    hits.push(p);
-                }
-                buf.clear();
-            } else {
-                buf.clear();
-            }
-        }
-    }
-    hits.sort();
-    hits.dedup();
-    hits
 }

@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use colored::Colorize;
 
 use crate::cli::{TagAction, TagArgs, TagListArgs, TagMutateArgs};
-use crate::config::registry::Registry;
+use crate::config::{self, registry::Registry};
 use crate::utils::output;
 
 pub async fn run(args: TagArgs) -> Result<()> {
@@ -16,33 +16,34 @@ pub async fn run(args: TagArgs) -> Result<()> {
 }
 
 fn add(a: TagMutateArgs) -> Result<()> {
-    let mut reg = Registry::load()?;
-    let entry = reg
-        .get_mut(&a.project)
-        .with_context(|| format!("project '{}' is not registered", a.project))?;
-    if entry.tags.iter().any(|t| t == &a.tag) {
+    let added = config::update_state(|registry, _| {
+        let tags = &mut registry.require_mut(&a.project)?.tags;
+        if tags.contains(&a.tag) {
+            return Ok(false);
+        }
+        tags.push(a.tag.clone());
+        tags.sort();
+        Ok(true)
+    })?;
+    if !added {
         output::info(&format!("'{}' hat den Tag '{}' bereits", a.project, a.tag));
         return Ok(());
     }
-    entry.tags.push(a.tag.clone());
-    entry.tags.sort();
-    reg.save()?;
     output::success(&format!("Tag '{}' an '{}' angehängt", a.tag, a.project));
     Ok(())
 }
 
 fn remove(a: TagMutateArgs) -> Result<()> {
-    let mut reg = Registry::load()?;
-    let entry = reg
-        .get_mut(&a.project)
-        .with_context(|| format!("project '{}' is not registered", a.project))?;
-    let before = entry.tags.len();
-    entry.tags.retain(|t| t != &a.tag);
-    if entry.tags.len() == before {
+    let removed = config::update_state(|registry, _| {
+        let tags = &mut registry.require_mut(&a.project)?.tags;
+        let before = tags.len();
+        tags.retain(|t| t != &a.tag);
+        Ok(tags.len() < before)
+    })?;
+    if !removed {
         output::warn(&format!("'{}' trägt keinen Tag '{}'", a.project, a.tag));
         return Ok(());
     }
-    reg.save()?;
     output::success(&format!("Tag '{}' von '{}' entfernt", a.tag, a.project));
     Ok(())
 }

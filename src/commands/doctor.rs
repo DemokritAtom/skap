@@ -6,6 +6,7 @@ use std::process::Command;
 use anyhow::Result;
 use colored::Colorize;
 
+use crate::commands::common::docker_statuses;
 use crate::config::ports::PortRegistry;
 use crate::config::registry::Registry;
 use crate::core::{docker, ports as port_core};
@@ -43,7 +44,8 @@ pub async fn run() -> Result<()> {
     if registry.projects.is_empty() {
         println!("  {}", "(none)".dimmed());
     }
-    for (name, e) in &registry.projects {
+    let statuses = docker_statuses(registry.projects.values());
+    for ((name, e), status) in registry.projects.iter().zip(statuses) {
         let path = std::path::Path::new(&e.path);
         if !path.exists() {
             println!("  {}  {:<15} path missing ({})", "✗".red(), name, e.path);
@@ -51,7 +53,7 @@ pub async fn run() -> Result<()> {
             continue;
         }
         if e.docker {
-            match docker::status(path) {
+            match status {
                 docker::Status::Up => println!("  {}  {:<15} alles ok", "✓".green(), name),
                 docker::Status::Down => println!("  {}  {:<15} stopped", "·".dimmed(), name),
                 docker::Status::Error => {

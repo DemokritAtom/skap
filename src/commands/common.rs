@@ -1,8 +1,11 @@
 //! Shared helpers used by multiple commands.
 
+use std::path::PathBuf;
+
 use anyhow::{bail, Result};
 
 use crate::config::registry::{ProjectEntry, Registry};
+use crate::core::docker::{self, Status};
 
 /// Validate a project name used as a directory name, Docker
 /// `container_name`, and port-registry key.
@@ -55,6 +58,24 @@ pub fn resolve_project(requested: Option<&str>) -> Result<(String, ProjectEntry)
             ),
         }
     }
+}
+
+/// Compose status of each entry; `Unknown` for those without docker.
+pub fn docker_statuses<'a>(entries: impl Iterator<Item = &'a ProjectEntry>) -> Vec<Status> {
+    let entries: Vec<&ProjectEntry> = entries.collect();
+    let dirs: Vec<PathBuf> = entries
+        .iter()
+        .filter(|e| e.docker)
+        .map(|e| PathBuf::from(&e.path))
+        .collect();
+    let mut probed = docker::statuses(&dirs).into_iter();
+    entries
+        .iter()
+        .map(|e| {
+            let status = if e.docker { probed.next() } else { None };
+            status.unwrap_or(Status::Unknown)
+        })
+        .collect()
 }
 
 #[cfg(test)]

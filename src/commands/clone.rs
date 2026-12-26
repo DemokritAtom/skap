@@ -10,9 +10,11 @@ use chrono::Utc;
 
 use crate::cli::CloneArgs;
 use crate::commands::common::validate_project_name;
-use crate::config::ports::PortRegistry;
-use crate::config::registry::{ProjectEntry, Registry};
-use crate::core::{detect, project_file::ProjectFile};
+use crate::config::{
+    self,
+    registry::{ProjectEntry, Registry},
+};
+use crate::core::{compose, detect, docker, project_file::ProjectFile};
 use crate::utils::output;
 
 pub async fn run(args: CloneArgs) -> Result<()> {
@@ -51,9 +53,6 @@ pub async fn run(args: CloneArgs) -> Result<()> {
     }
     output::success("Repo geklont");
 
-    let mut registry = Registry::load()?;
-    let mut port_reg = PortRegistry::load()?;
-
     let (template, ports_map): (String, BTreeMap<String, u16>) =
         if let Some(pf) = ProjectFile::load(&target)? {
             output::info(&format!(
@@ -68,26 +67,21 @@ pub async fn run(args: CloneArgs) -> Result<()> {
 
             // Try to parse host ports from compose file.
             let mut map = BTreeMap::new();
-            let compose_path = target.join("docker-compose.yml");
-            if let Ok(raw) = std::fs::read_to_string(&compose_path) {
-                for (i, p) in detect::parse_compose_ports(&raw).into_iter().enumerate() {
+            let raw = docker::compose_file(&target).and_then(|f| std::fs::read_to_string(f).ok());
+            if let Some(raw) = raw {
+                for (i, p) in compose::host_ports(&raw).into_iter().enumerate() {
                     map.insert(format!("port{}", i + 1), p);
                 }
             }
             (det.to_string(), map)
         };
 
-    // Register every port from .skap.toml in the global port registry.
-    for (k, v) in &ports_map {
-        port_reg.reserve(&derived_name, k, *v);
-    }
-
     let entry = ProjectEntry {
         path: target.to_string_lossy().into_owned(),
         template: template.clone(),
         created: Utc::now(),
         tags: Vec::new(),
-        docker: target.join("docker-compose.yml").exists(),
+        docker: docker::has_compose(&target),
         git: true,
         git_remote: args.url.clone(),
         ports: {
@@ -97,9 +91,17 @@ pub async fn run(args: CloneArgs) -> Result<()> {
         },
         archived: false,
     };
-    registry.insert(derived_name.clone(), entry);
-    registry.save()?;
-    port_reg.save()?;
+    config::update_state(|registry, port_reg| {
+        if registry.get(&derived_name).is_some() {
+            bail!("der Name '{derived_name}' wurde inzwischen vergeben");
+        }
+        registry.insert(derived_name.clone(), entry);
+        port_reg.release_project(&derived_name);
+        for (service, port) in &ports_map {
+            port_reg.reserve(&derived_name, service, *port);
+        }
+        Ok(())
+    })?;
     output::success(&format!(
         "Registriert: {derived_name} (template: {template})"
     ));

@@ -7,15 +7,14 @@ use dialoguer::{Input, Select};
 
 use crate::cli::AddArgs;
 use crate::commands::common::resolve_project;
-use crate::config::global::GlobalConfig;
-use crate::config::ports::PortRegistry;
-use crate::config::registry::Registry;
+use crate::config::{self, global::GlobalConfig};
 use crate::core::{git as skap_git, github, gitlab, ports as port_core};
 use crate::utils::fs::{copy_project_file, project_path, write_project_file};
 use crate::utils::output;
 
 pub async fn run(args: AddArgs) -> Result<()> {
-    let (name, mut entry) = resolve_project(args.project.as_deref())?;
+    let (name, before) = resolve_project(args.project.as_deref())?;
+    let mut entry = before.clone();
     let dir = std::path::PathBuf::from(&entry.path);
     let cfg = GlobalConfig::load()?;
 
@@ -37,12 +36,10 @@ pub async fn run(args: AddArgs) -> Result<()> {
         other => bail!("unknown feature '{other}'. Try one of: git docker github gitlab env lint ci precommit license readme makefile devcontainer db ssl"),
     }
 
-    // Persist updated registry entry.
-    let mut registry = Registry::load()?;
-    registry.insert(name, entry);
-    registry.save()?;
-
-    Ok(())
+    config::update_state(|registry, _| {
+        registry.require_mut(&name)?.apply_changes(&before, &entry);
+        Ok(())
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -73,15 +70,10 @@ fn add_docker(
         return Ok(());
     }
     let cfg = GlobalConfig::load()?;
-    let mut port_reg = PortRegistry::load()?;
-    let assigned = port_core::assign_ports(
-        project,
-        &[("app".into(), 0)],
-        &mut port_reg,
-        cfg.ports.base_port,
-    );
-    let app_port = *assigned.get("app").unwrap();
-    port_reg.save()?;
+    let assigned = config::update_state(|_, port_reg| {
+        port_core::assign_ports(project, &[("app".into(), 0)], port_reg, cfg.ports.base_port)
+    })?;
+    let app_port = assigned["app"];
 
     let dockerfile =
         "FROM alpine:3.20\nWORKDIR /app\nCOPY . .\nCMD [\"sh\",\"-c\",\"sleep infinity\"]\n";
@@ -280,6 +272,15 @@ fn add_db(
         .default(0)
         .interact()?;
     let db_name = dbs[pick];
+    // Ask everything before reserving a port, so that aborting is harmless.
+    let pg_name: String = if db_name == "postgres" {
+        Input::new()
+            .with_prompt("Datenbank-Name")
+            .default("app".into())
+            .interact_text()?
+    } else {
+        String::new()
+    };
 
     // Reserve a free host port via skap's own port registry instead of
     // hardcoding the DB's default port – two projects both adding
@@ -292,19 +293,16 @@ fn add_db(
         "redis" => 6379,
         _ => unreachable!(),
     };
-    let mut port_reg = PortRegistry::load()?;
-    let host_port = port_core::find_free_port_excluding(container_port, &port_reg, &[]);
-    port_reg.reserve(project, "db", host_port);
-    port_reg.save()?;
+    let host_port = config::update_state(|_, port_reg| {
+        let port = port_core::find_free_port_excluding(container_port, port_reg, &[])?;
+        port_reg.reserve(project, "db", port);
+        Ok(port)
+    })?;
 
     let service = match db_name {
         "postgres" => {
-            let name: String = Input::new()
-                .with_prompt("Datenbank-Name")
-                .default("app".into())
-                .interact_text()?;
             format!(
-                "  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: postgres\n      POSTGRES_DB: {name}\n    ports:\n      - \"{host_port}:5432\"\n    volumes:\n      - db-data:/var/lib/postgresql/data\n"
+                "  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: postgres\n      POSTGRES_DB: {pg_name}\n    ports:\n      - \"{host_port}:5432\"\n    volumes:\n      - db-data:/var/lib/postgresql/data\n"
             )
         }
         "mysql" => format!("  db:\n    image: mysql:8\n    environment:\n      MYSQL_ROOT_PASSWORD: root\n    ports:\n      - \"{host_port}:3306\"\n    volumes:\n      - db-data:/var/lib/mysql\n"),

@@ -4,28 +4,23 @@ use anyhow::Result;
 use colored::Colorize;
 
 use crate::cli::ListArgs;
-use crate::config::registry::Registry;
-use crate::core::docker::{self, Status};
+use crate::commands::common::docker_statuses;
+use crate::config::registry::{ProjectEntry, Registry};
+use crate::core::docker::Status;
 use crate::utils::output;
 
 pub async fn run(args: ListArgs) -> Result<()> {
     let registry = Registry::load()?;
-    let mut rows: Vec<Row> = Vec::new();
+    let projects: Vec<(&String, &ProjectEntry)> = registry
+        .projects
+        .iter()
+        .filter(|(_, e)| args.archived || !e.archived)
+        .filter(|(_, e)| args.tag.as_ref().is_none_or(|tag| e.tags.contains(tag)))
+        .collect();
+    let statuses = docker_statuses(projects.iter().map(|(_, e)| *e));
 
-    for (name, e) in &registry.projects {
-        if e.archived && !args.archived {
-            continue;
-        }
-        if let Some(tag) = &args.tag {
-            if !e.tags.iter().any(|t| t == tag) {
-                continue;
-            }
-        }
-        let status = if e.docker {
-            docker::status(std::path::Path::new(&e.path))
-        } else {
-            Status::Unknown
-        };
+    let mut rows: Vec<Row> = Vec::new();
+    for ((name, e), status) in projects.into_iter().zip(statuses) {
         if args.running && status != Status::Up {
             continue;
         }

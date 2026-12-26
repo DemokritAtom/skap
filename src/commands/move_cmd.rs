@@ -4,13 +4,12 @@
 use anyhow::{bail, Context, Result};
 
 use crate::cli::MoveArgs;
-use crate::config::registry::Registry;
+use crate::config::{self, registry::Registry};
 use crate::core::docker;
 use crate::utils::output;
 
 pub async fn run(args: MoveArgs) -> Result<()> {
-    let mut registry = Registry::load()?;
-    let entry = registry
+    let entry = Registry::load()?
         .get(&args.project)
         .cloned()
         .with_context(|| format!("project '{}' is not registered", args.project))?;
@@ -37,10 +36,10 @@ pub async fn run(args: MoveArgs) -> Result<()> {
     crate::utils::fs::move_dir(&old_path, &new_path)?;
     output::success(&format!("Verschoben nach {}", new_path.display()));
 
-    if let Some(e) = registry.get_mut(&args.project) {
-        e.path = new_path.to_string_lossy().into_owned();
-    }
-    registry.save()?;
+    config::update_state(|registry, _| {
+        registry.require_mut(&args.project)?.path = new_path.to_string_lossy().into_owned();
+        Ok(())
+    })?;
     output::success("Registry aktualisiert");
 
     if was_running {
